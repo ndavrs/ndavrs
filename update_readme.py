@@ -12,6 +12,7 @@ README = Path(__file__).with_name("README.md")
 TOPIC = "endeavours"
 START, END = "<!-- repos:start -->", "<!-- repos:end -->"
 MAX_COMMITS = 8
+MAX_COMMITS_PER_REPO = 2
 RANK_DAYS = 30
 ACTIVE_DAYS = 90
 MAX_WIDTH = 76
@@ -76,9 +77,10 @@ def load(repos, now):
             sum(d >= days_ago(now, ACTIVE_DAYS) for d in dates),
             repo["last_commit"],
         )
+        newest = sorted(zip(dates, items), key=lambda pair: pair[0], reverse=True)
         commits += [
             {"date": d, "repo": repo["name"], "message": c["commit"]["message"]}
-            for d, c in zip(dates, items)
+            for d, c in newest[:MAX_COMMITS_PER_REPO]
         ]
     repos.sort(key=lambda r: r["activity"], reverse=True)
     commits.sort(key=lambda c: c["date"], reverse=True)
