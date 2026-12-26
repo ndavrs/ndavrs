@@ -13,14 +13,14 @@
 <!-- repos:start -->
 ```diff
 @@ repos @@
-+ MicroManage       Rust
-+ Jidoka            TypeScript
-+ KayCue            Rust
-+ HopBack           Go          Project-first session manager for developer…
-+ DerivationSheets  Go          Derivation sheets: readable, testable speci…
-+ ClaudeSessions    C#
-+ Trellis           Rust
-  Terrax            Go
++ MicroManage       Rust        Read your agents' timesheets. Trust no one.
++ Jidoka            TypeScript  Kanban board that actually does the work
++ KayCue            Rust        Let your app's users query its data in KQL
++ HopBack           Go          Pick up side projects where you left off
++ DerivationSheets  Go          Testable specs for API field mappings
++ ClaudeSessions    C#          Resume Claude sessions from PowerToys Run
++ Trellis           Rust        ONNX inference engine made for fun
+  Terrax            Go          Lightweight renderer for geographic maps
 
 @@ commits @@
 + 26 Dec  KayCue            Prepare the core for crates.io as the crate kay…
