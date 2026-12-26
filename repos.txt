@@ -1,0 +1,9 @@
+# One repository per line. The order does not matter, because the README sorts by last push.
+# Use the name alone for your own repositories, or owner/name for someone else's.
+MicroManage
+DerivationSheets
+Jidoka
+HopBack
+ClaudeSessions
+Trellis
+Terrax
