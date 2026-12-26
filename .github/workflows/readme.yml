@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [update_readme.py, repos.txt, .github/workflows/readme.yml]
+    paths: [update_readme.py, .github/workflows/readme.yml]
 
 permissions:
   contents: write

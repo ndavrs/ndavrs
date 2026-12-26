@@ -1,4 +1,4 @@
-"""Rewrites the generated part of README.md from the repositories in repos.txt."""
+"""Rewrites the generated part of README.md from the public repositories tagged with TOPIC."""
 import json
 import os
 import re
@@ -8,26 +8,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 USER = os.environ.get("GITHUB_REPOSITORY_OWNER", "ndavrs")
-HERE = Path(__file__).parent
-README = HERE / "README.md"
-REPO_LIST = HERE / "repos.txt"
+README = Path(__file__).with_name("README.md")
+TOPIC = "endeavours"
 START, END = "<!-- repos:start -->", "<!-- repos:end -->"
 MAX_COMMITS = 8
+RANK_DAYS = 30
 ACTIVE_DAYS = 90
 MAX_WIDTH = 76
 
 
-def read_list():
-    names = []
-    for line in REPO_LIST.read_text(encoding="utf-8").splitlines():
-        name = line.split("#")[0].strip()
-        if name:
-            names.append(name if "/" in name else f"{USER}/{name}")
-    return list(dict.fromkeys(names))
-
-
 def get(path):
-    """Returns the parsed response, or None if the repository is missing or empty."""
+    """Returns the parsed response, or None if the repository is empty or gone."""
     request = urllib.request.Request(
         f"https://api.github.com/{path}",
         headers={"Accept": "application/vnd.github+json", "User-Agent": USER},
@@ -43,27 +34,53 @@ def get(path):
         raise
 
 
-def load(names):
-    repos, commits = [], []
-    for name in names:
-        repo = get(f"repos/{name}")
-        if repo is None or repo["private"]:
-            print(f"::warning::Skipped {name}: it is private or does not exist")
-            continue
-        repos.append(repo)
-        if repo["owner"]["login"].lower() != USER.lower():
-            continue  # someone else's repository: list it, but leave out its commits
-        query = f"per_page={MAX_COMMITS * 4}"
-        for item in get(f"repos/{repo['full_name']}/commits?{query}") or []:
-            if len(item["parents"]) < 2:  # leave out merge commits
-                commits.append(
-                    {
-                        "date": item["commit"]["committer"]["date"],
-                        "repo": repo["name"],
-                        "message": item["commit"]["message"],
-                    }
-                )
-    repos.sort(key=lambda r: r["pushed_at"] or "", reverse=True)
+def days_ago(now, days):
+    return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def load_commits(name, now):
+    """Returns the commits of the last ACTIVE_DAYS, or the latest ones if there are none."""
+    found, page = [], 1
+    since = days_ago(now, ACTIVE_DAYS)
+    while True:
+        batch = get(f"repos/{name}/commits?since={since}&per_page=100&page={page}") or []
+        found += batch
+        if len(batch) < 100:
+            break
+        page += 1
+    found = found or get(f"repos/{name}/commits?per_page={MAX_COMMITS * 4}") or []
+    # Merge commits are left out, because they add no work of their own.
+    return [c for c in found if len(c["parents"]) < 2]
+
+
+def tagged_repos():
+    # This endpoint returns public repositories only, so private names cannot leak.
+    found, page = [], 1
+    while True:
+        batch = get(f"users/{USER}/repos?per_page=100&page={page}") or []
+        found += [r for r in batch if TOPIC in r["topics"]]
+        if len(batch) < 100:
+            return found
+        page += 1
+
+
+def load(repos, now):
+    commits = []
+    for repo in repos:
+        items = load_commits(repo["full_name"], now)
+        dates = [c["commit"]["committer"]["date"] for c in items]
+        repo["last_commit"] = max(dates, default="")
+        # Most commits in the last 30 days first, then the last 90, then the latest commit.
+        repo["activity"] = (
+            sum(d >= days_ago(now, RANK_DAYS) for d in dates),
+            sum(d >= days_ago(now, ACTIVE_DAYS) for d in dates),
+            repo["last_commit"],
+        )
+        commits += [
+            {"date": d, "repo": repo["name"], "message": c["commit"]["message"]}
+            for d, c in zip(dates, items)
+        ]
+    repos.sort(key=lambda r: r["activity"], reverse=True)
     commits.sort(key=lambda c: c["date"], reverse=True)
     return repos, commits[:MAX_COMMITS]
 
@@ -79,13 +96,13 @@ def row(left, text):
 
 
 def render(repos, commits, now):
-    cutoff = (now - timedelta(days=ACTIVE_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cutoff = days_ago(now, ACTIVE_DAYS)
     name_width = max(len(r["name"]) for r in repos)
     lang_width = max(len(r["language"] or "") for r in repos)
 
     lines = ["```diff", "@@ repos @@"]
     for r in repos:
-        mark = "+" if (r["pushed_at"] or "") >= cutoff else " "
+        mark = "+" if r["last_commit"] >= cutoff else " "
         left = f"{mark} {r['name']:<{name_width}}  {r['language'] or '':<{lang_width}}"
         lines.append(row(left, clean(r["description"])))
 
@@ -106,10 +123,11 @@ def main():
     pattern = re.compile(re.escape(START) + ".*?" + re.escape(END), re.S)
     if not pattern.search(text):
         raise SystemExit(f"README.md needs the markers {START} and {END}")
-    repos, commits = load(read_list())
+    now = datetime.now(timezone.utc)
+    repos, commits = load(tagged_repos(), now)
     if not repos:
-        raise SystemExit("No public repositories found. Add their names to repos.txt.")
-    block = render(repos, commits, datetime.now(timezone.utc))
+        raise SystemExit(f"No public repository has the topic {TOPIC}.")
+    block = render(repos, commits, now)
     text = pattern.sub(lambda _: f"{START}\n{block}\n{END}", text, count=1)
     README.write_text(text, encoding="utf-8")
 
